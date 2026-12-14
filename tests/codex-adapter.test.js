@@ -5,10 +5,10 @@ import { renderCodex } from "../dist/adapters/codex/render.js";
 
 const catalogRoot = join(process.cwd(), "catalog");
 
-test("renders all seven canonical Codex agents and project instructions", async () => {
+test("renders all eight canonical Codex agents and project instructions", async () => {
   const files = await renderCodex({ catalogRoot, selectedSkills: ["orchestrator-governance"] });
   const agents = files.filter((file) => file.path.startsWith(".codex/agents/") && file.path.endsWith(".toml"));
-  assert.equal(agents.length, 7);
+  assert.equal(agents.length, 8);
   assert.ok(files.some((file) => file.path === ".codex/AGENTS.md"));
   assert.ok(files.some((file) => file.path === ".codex/agents/manifest.json"));
   assert.ok(agents.every((file) => !file.content.includes("/Users/") && !file.content.includes("/home/")));

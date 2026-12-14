@@ -5,10 +5,10 @@ import { renderOpenCode } from "../dist/adapters/opencode/render.js";
 
 const catalogRoot = join(process.cwd(), "catalog");
 
-test("renders all seven canonical OpenCode agents", async () => {
+test("renders all eight canonical OpenCode agents", async () => {
   const files = await renderOpenCode({ catalogRoot, selectedSkills: ["orchestrator-governance"] });
   const agents = files.filter((file) => file.path.startsWith(".opencode/agents/") && file.path.endsWith(".md"));
-  assert.equal(agents.length, 7);
+  assert.equal(agents.length, 8);
   assert.ok(files.some((file) => file.path === ".opencode/agents/manifest.json"));
   assert.ok(agents.every((file) => file.content.startsWith("---\n") && !file.content.includes("/Users/") && !file.content.includes("/home/")));
 });

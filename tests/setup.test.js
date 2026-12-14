@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, mkdir, readdir, unlink, writeFile } from 'node:fs/promises';
+import { readFile, mkdtemp, mkdir, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderCodex } from '../dist/adapters/codex/render.js';
@@ -71,6 +71,45 @@ test('prepared setup writes configuration and only selected roles and is idempot
   assert.equal(plan.conflicts.length,0);
   assert.equal((await readdir(join(root,'.codex/agents'))).includes('aws-specialist.toml'),false);
   assert.equal(JSON.parse(await readFile(join(root,'agents-cli.config.json'),'utf8')).suite,'backend');
+});
+
+test('selected Acronis specialist installs its skills and read-only settings on all platforms', async (t) => {
+  const {resolveConfig} = await import('../dist/setup/config.js');
+  const {prepareSetup} = await import('../dist/setup/install.js');
+  const {applyInstall} = await import('../dist/install/engine.js');
+  const {buildMap} = await import('../dist/setup/map.js');
+  const root = await mkdtemp(join(tmpdir(), 'acronis-setup-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const platforms = ['codex', 'claude', 'opencode', 'pi'];
+  const {platform, ...base} = input;
+  const config = resolveConfig({...base, platforms, suite: 'custom',
+    agents: ['acronis-security-specialist'], agentPrefix: 'binagora'}, manifest);
+  const apply = async () => {
+    const {files} = await prepareSetup(root, catalogRoot, config);
+    return applyInstall({root, catalogVersion: manifest.catalogVersion, files});
+  };
+  assert.deepEqual((await apply()).conflicts, []);
+  const replay = await apply();
+  assert.deepEqual([...replay.creates, ...replay.updates, ...replay.conflicts], []);
+  const map = await buildMap(root, catalogRoot);
+  assert.deepEqual(map.issues, []);
+  const settings = {
+    codex: /sandbox_mode = "read-only"/,
+    claude: /^tools: Read, Glob, Grep, AskUserQuestion\npermissionMode: plan$/m,
+    opencode: /^permission: \{"\*":"deny","read":"allow".*"edit":"deny".*"bash":"deny"/m,
+    pi: /^tools: read, grep, find, ls$/m,
+  };
+  const role = 'binagora-acronis-security-specialist';
+  for (const target of platforms) {
+    const dir = join(root, `.${target}`, 'agents');
+    const installed = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
+    assert.deepEqual(installed.agents, [role]);
+    const extension = target === 'codex' ? 'toml' : 'md';
+    assert.match(await readFile(join(dir, `${role}.${extension}`), 'utf8'), settings[target]);
+    for (const skill of ['acronis-endpoint-posture', 'security-alert-triage']) {
+      assert.ok(map.edges.some(edge => edge.from === `${target}:agent:${role}` && edge.to === `${target}:skill:${skill}` && edge.kind === 'loads'));
+    }
+  }
 });
 test('changing suite removes only unchanged managed roles and preserves edited roles as conflicts',async()=>{
   const {resolveConfig}=await import('../dist/setup/config.js');

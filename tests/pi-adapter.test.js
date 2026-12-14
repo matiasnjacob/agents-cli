@@ -5,10 +5,10 @@ import { renderPi } from "../dist/adapters/pi/render.js";
 
 const catalogRoot = join(process.cwd(), "catalog");
 
-test("renders seven Pi agents, a delegation extension, and project instructions", async () => {
+test("renders eight Pi agents, a delegation extension, and project instructions", async () => {
   const files = await renderPi({ catalogRoot, selectedSkills: ["orchestrator-governance"] });
   const agents = files.filter((file) => file.path.startsWith(".pi/agents/") && file.path.endsWith(".md"));
-  assert.equal(agents.length, 7);
+  assert.equal(agents.length, 8);
   assert.ok(files.some((file) => file.path === ".pi/extensions/agents-cli-subagent.ts"));
   assert.ok(files.some((file) => file.path === ".pi/APPEND_SYSTEM.md"));
   assert.ok(files.some((file) => file.path === ".pi/agents/manifest.json"));

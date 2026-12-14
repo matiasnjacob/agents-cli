@@ -125,21 +125,25 @@ async function update(catalogRoot: string): Promise<void> {
   if (configured) { console.log(JSON.stringify({ platform: configured.platforms[0], ...await executeSetup(root,catalogRoot,configured,true) },null,2)); return; }
   const installed = await detectPlatform(root);
   if (!installed) throw new Error("No platform manifest found; run init before update --dry-run.");
-  const manifest = await readCatalog(catalogRoot);
-  const skillFiles = await renderSkillFiles(catalogRoot, manifest, installed.skills, installed.platform);
-  const adapterFiles = await renderPlatform(installed.platform, catalogRoot, installed.skills);
-  const plan = await applyInstall({ root, catalogVersion: manifest.catalogVersion, files: [...adapterFiles, ...skillFiles], dryRun: true });
-  console.log(JSON.stringify({ platform: installed.platform, dryRun: true, creates: plan.creates.map(({ path }) => path), updates: plan.updates.map(({ path }) => path), unchanged: plan.unchanged, conflicts: plan.conflicts }, null, 2));
-  if (plan.conflicts.length) process.exitCode = 1;
+  await installLegacy({ root, catalogRoot, platform: installed.platform, installed, dryRun: true });
 }
 
-async function detectPlatform(root: string): Promise<{ platform: Platform; skills: string[] } | undefined> {
-  const installed:{platform:Platform;skills:string[]}[]=[];
+interface LegacyPlatform {
+  platform: Platform;
+  skills: string[];
+  agents: string[];
+}
+
+async function detectPlatform(root: string): Promise<LegacyPlatform | undefined> {
+  const installed: LegacyPlatform[] = [];
   for (const platform of ["codex", "opencode", "claude", "pi"] as const) {
     const file = platform === "codex" ? ".codex/agents/manifest.json" : `.${platform}/agents/manifest.json`;
     try {
-      const value = JSON.parse(await readFile(join(root, file), "utf8")) as { platform?: string; skills?: unknown };
-      if (value.platform === platform && Array.isArray(value.skills) && value.skills.every((skill) => typeof skill === "string")) installed.push({ platform, skills: value.skills as string[] });
+      const value = JSON.parse(await readFile(join(root, file), "utf8")) as { platform?: string; skills?: unknown; agents?: unknown };
+      if (value.platform !== platform || !Array.isArray(value.skills) || !value.skills.every((skill) => typeof skill === "string")) continue;
+      const agents = Array.isArray(value.agents) && value.agents.every(id => typeof id === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
+        ? value.agents : suites.complete;
+      installed.push({ platform, skills: value.skills, agents });
     } catch { /* Try the next platform. */ }
   }
   if (installed.length>1) throw new Error('Multiple platform installations found; use setup --config with an explicit platform.');
@@ -147,32 +151,54 @@ async function detectPlatform(root: string): Promise<{ platform: Platform; skill
 }
 
 async function addSkill(platform:Platform,skill:string,dryRun:boolean,catalogRoot:string) {
-  const configured=await readSetupConfig(process.cwd(),catalogRoot);
+  const root = process.cwd();
+  const configured=await readSetupConfig(root,catalogRoot);
   if (configured) {
     if (!configured.platforms.includes(platform)) throw new Error('Skill platform differs from configured setup.');
     const skills=configured.skills.some(s=>typeof s==='string'?s===skill:s.id===skill)?configured.skills:[...configured.skills,skill];
     const config=resolveConfig({...configured,skills},await readCatalog(catalogRoot) as Manifest);
-    console.log(JSON.stringify(await executeSetup(process.cwd(),catalogRoot,config,dryRun),null,2));return;
+    console.log(JSON.stringify(await executeSetup(root,catalogRoot,config,dryRun),null,2));return;
   }
-  const installed=await detectPlatform(process.cwd());
+  const installed=await detectPlatform(root);
   if (installed && installed.platform!==platform) throw new Error('Skill platform differs from installed platform.');
-  await install(platform,'none',[...new Set([...(installed?.skills ?? []),skill])],dryRun,catalogRoot,Boolean(installed));
+  await installLegacy({ root, catalogRoot, platform, installed, dryRun, skill });
 }
 
-async function install(platform: Platform, tracker: string, skills: string[], dryRun: boolean, catalogRoot: string, includeAgents: boolean): Promise<void> {
-  const manifest = await readCatalog(catalogRoot);
-  const skillFiles = await renderSkillFiles(catalogRoot, manifest, skills, platform);
-  const adapterFiles = includeAgents ? await renderPlatform(platform, catalogRoot, skills) : [];
-  const plan = await applyInstall({ root: process.cwd(), catalogVersion: manifest.catalogVersion, files: [...adapterFiles, ...skillFiles], dryRun });
-  console.log(JSON.stringify({ platform, tracker, dryRun, creates: plan.creates.map(({ path }) => path), updates: plan.updates.map(({ path }) => path), unchanged: plan.unchanged, conflicts: plan.conflicts }, null, 2));
+async function installLegacy({ root, catalogRoot, platform, installed, dryRun, skill }: {
+  root: string; catalogRoot: string; platform: Platform; installed?: LegacyPlatform; dryRun: boolean; skill?: string;
+}): Promise<void> {
+  const manifest = await readCatalog(catalogRoot) as Manifest;
+  const skills = [...new Set([...(installed?.skills ?? []), ...(skill ? [skill] : [])])];
+  // Keep references to existing external skills. Only catalog skills can be regenerated here.
+  const catalogSkills = new Set(manifest.skills.map(entry => entry.id));
+  const skillFiles = await renderSkillFiles(catalogRoot, manifest, skills.filter(id => id === skill || catalogSkills.has(id)), platform);
+  const render = { codex: renderCodex, opencode: renderOpenCode, claude: renderClaude, pi: renderPi }[platform];
+  const adapterFiles = installed
+    ? await render({ catalogRoot, selectedSkills: skills, ...legacyAgentSelection(installed.agents, manifest) })
+    : [];
+  const plan = await applyInstall({ root, catalogVersion: manifest.catalogVersion, files: [...adapterFiles, ...skillFiles], dryRun });
+  console.log(JSON.stringify({ platform, ...(skill ? { tracker: "none" } : {}), dryRun, creates: plan.creates.map(({ path }) => path), updates: plan.updates.map(({ path }) => path), unchanged: plan.unchanged, conflicts: plan.conflicts }, null, 2));
   if (plan.conflicts.length) process.exitCode = 1;
 }
 
-async function renderPlatform(platform: Platform, catalogRoot: string, skills: string[]) {
-  if (platform === "codex") return renderCodex({ catalogRoot, selectedSkills: skills });
-  if (platform === "opencode") return renderOpenCode({ catalogRoot, selectedSkills: skills });
-  if (platform === "claude") return renderClaude({ catalogRoot, selectedSkills: skills });
-  return renderPi({ catalogRoot, selectedSkills: skills });
+function legacyAgentSelection(agents: string[], manifest: Manifest) {
+  const knownAgents = new Set(manifest.agents.map(agent => agent.id));
+  const normalized = agents.map(id => {
+    const canonicalId = id.replace(/^global-/, "");
+    return knownAgents.has(canonicalId) ? canonicalId : id;
+  });
+  if (normalized.every(id => knownAgents.has(id))) return { selectedAgents: normalized };
+
+  // Platform manifests record rendered IDs, so a project prefix may be present.
+  for (const id of knownAgents) {
+    if (!agents[0].endsWith(`-${id}`)) continue;
+    const prefix = agents[0].slice(0, -id.length);
+    const selectedAgents = agents.map(name => name.slice(prefix.length));
+    if (agents.every(name => name.startsWith(prefix)) && selectedAgents.every(name => knownAgents.has(name))) {
+      return { selectedAgents, agentPrefix: prefix.slice(0, -1) };
+    }
+  }
+  throw new Error("Cannot recover the recorded agent selection. Run setup --config with an explicit agent selection.");
 }
 
 async function readConfigFile(): Promise<{ file: string; original: string; config: { skills?: unknown[]; platforms?: Platform[] } }> {
