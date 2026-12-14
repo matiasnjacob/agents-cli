@@ -7,7 +7,7 @@
       "id": "acronis-security-specialist",
       "path": "agents/acronis-security-specialist.md",
       "sourceId": "authored.generic.acronis-security-specialist",
-      "sourceSha256": "a207cee9c924517c0791631abc8831ad762c6c1bce70de20f20677205593e3f7",
+      "sourceSha256": "f1ddddc3b3c64eff8c6bf920b4a17cb048ff593c00131b759304632cf8ad323b",
       "requiredSkills": [
         "acronis-endpoint-posture",
         "security-alert-triage"

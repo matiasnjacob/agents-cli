@@ -64,6 +64,10 @@ The catalog contains these eight roles:
 Roles are intentionally separate from model selection. `agents-cli` does not
 pin a model, provider or account for the generated agents.
 
+## Acronis Cyber Protect Cloud
+
+Select `acronis-security-specialist` in setup to ask general Acronis questions or review an export in any supported client. For a live read-only session in Claude Code, set `ACRONIS_PROFILE` to your private dotenv file for that invocation. Use `agents-cli acronis snapshot` to review the same data in Codex, OpenCode or Pi. See the [Acronis access guide](docs/acronis-security.md) for profile fields and examples.
+
 ## Supported platforms
 
 ### Codex
@@ -215,6 +219,8 @@ agents-cli uninstall [--dry-run] [--yes] [--json]
 agents-cli revert [timestamp] [--list] [--dry-run] [--yes] [--json]
 agents-cli import [--dry-run] [--json]
 agents-cli map [--format <text|mermaid|dot|json>] [--platform <codex|opencode|claude|pi>]
+agents-cli acronis snapshot
+agents-cli acronis session [--live|--offline] [--print] [-- <question>]
 agents-cli doctor [--json]
 agents-cli lint [--json]
 agents-cli skills list --platform <codex|opencode|claude|pi>

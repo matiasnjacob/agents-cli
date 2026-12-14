@@ -14,6 +14,7 @@ export type CommandResult =
   | { kind: "suites-list" }
   | { kind: "mcp-list"; platform: Platform }
   | { kind: "decision"; command: string; input?: string; config?: string; dataset?: string; output?: string }
+  | AcronisCommand
   | { kind: "help" }
   | { kind: "error"; message: string }
   | { kind: "validate"; config: ValidatedConfig }
@@ -31,6 +32,10 @@ export type CommandResult =
   | { kind: "import"; dryRun: boolean; json: boolean }
   | { kind: "uninstall"; dryRun: boolean; yes: boolean; json: boolean }
   | { kind: "revert"; id?: string; list: boolean; dryRun: boolean; yes: boolean; json: boolean };
+
+export type AcronisCommand =
+  | { kind: "acronis"; command: "snapshot" }
+  | { kind: "acronis"; command: "session"; live?: boolean; offline?: boolean; print?: boolean; question?: string };
 
 export function usage(): string {
   return [
@@ -55,6 +60,8 @@ export function usage(): string {
     "  agents-cli skills update [id] [--dry-run] [--yes]",
     "  agents-cli suites list",
     "  agents-cli mcp list --platform <codex|opencode|claude|pi>",
+    "  agents-cli acronis snapshot",
+    "  agents-cli acronis session [--live|--offline] [--print] [-- <question>]",
     "  agents-cli validate --platform <codex|opencode|claude|pi> --tracker <linear|trello|none>",
     "  agents-cli decision <route-task|suggest-skills|classify-failure|rank-test-scenarios> --input <file|-> [--config <file>]",
     "  agents-cli decision mcp [--config <file>]",
@@ -73,6 +80,7 @@ export function usage(): string {
     "  import    Index existing AGENTS.md/CLAUDE.md/Cursor rules and MCP server names for agents to read.",
     "  lint      Validate the catalog: manifest sync, front matter, hashes, permissions, skill references.",
     "  check     Report drift between installed files and the catalog (exit 1 on drift).",
+    "  acronis   Fetch a read-only tenant snapshot or open an Acronis specialist session.",
     "",
     "Options:",
     "  --version           Show the installed version.",
@@ -92,8 +100,11 @@ export function parseCliArgs(args: string[]): ParseResult {
 
 export function parseCommandArgs(args: string[]): CommandResult {
   if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) return { kind: "version" };
-  if (args.length === 0 || args.includes("--help") || args.includes("-h")) return { kind: "help" };
+  const optionEnd = args.indexOf("--");
+  const options = optionEnd === -1 ? args : args.slice(0, optionEnd);
+  if (args.length === 0 || options.includes("--help") || options.includes("-h")) return { kind: "help" };
   const command = args[0];
+  if (command === "acronis") return parseAcronisArgs(args.slice(1));
   if (command === 'setup' || command === 'mcp' || command === 'suites' || command === 'decision') {
     const flags=command==='setup'?['--config','--yes','--dry-run']:command==='mcp'?['--platform']:command==='decision'?['--input','--config','--dataset','--output']:[];
     const start=command==='setup'?1:2;
@@ -216,6 +227,24 @@ export function parseCommandArgs(args: string[]): CommandResult {
     return { kind: "check", json: args.includes("--json") };
   }
   return { kind: "error", message: `Unknown command '${command}'.` };
+}
+
+function parseAcronisArgs(args: string[]): AcronisCommand | { kind: "error"; message: string } {
+  if (args[0] === "snapshot" && args.length === 1) return { kind: "acronis", command: "snapshot" };
+  if (args[0] !== "session") return { kind: "error", message: "Use acronis snapshot or acronis session." };
+  const separator = args.indexOf("--");
+  const flags = args.slice(1, separator === -1 ? undefined : separator);
+  if (new Set(flags).size !== flags.length || flags.some(flag => !["--live", "--offline", "--print"].includes(flag))) {
+    return { kind: "error", message: "Use --live, --offline or --print, and put the question after --." };
+  }
+  const live = flags.includes("--live");
+  const offline = flags.includes("--offline");
+  const print = flags.includes("--print");
+  const question = separator === -1 ? undefined : args.slice(separator + 1).join(" ").trim();
+  if (live && offline) return { kind: "error", message: "Choose --live or --offline." };
+  if ((separator !== -1 || print) && !question) return { kind: "error", message: "Provide a question after --." };
+  return { kind: "acronis", command: "session", ...(live ? {live} : {}), ...(offline ? {offline} : {}),
+    ...(print ? {print} : {}), ...(question ? {question} : {}) };
 }
 
 function requiredConfig(args: string[], command: string): ValidatedConfig | { kind: "error"; message: string } {

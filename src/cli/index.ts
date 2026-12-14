@@ -26,6 +26,7 @@ import {uninstall,formatUninstall,revert,formatRevert,listBackups} from '../setu
 import {confirm,isCancel} from '@clack/prompts';
 import {buildMap,formatMap,renderMermaid,renderDot} from '../setup/map.js';
 import {decisionCommand} from '../decision/cli.js';
+import {acronisCommand} from '../acronis/cli.js';
 
 const result = parseCommandArgs(process.argv.slice(2));
 
@@ -51,6 +52,7 @@ try {
     if (!isHumanSetup(result)) console.log(JSON.stringify(report,null,2));
   }
   else if (result.kind === 'decision') await decisionCommand(result);
+  else if (result.kind === 'acronis') await acronisCommand(result);
   else if (result.kind === 'suites-list') console.log(JSON.stringify(suites,null,2));
   else if (result.kind === 'mcp-list') console.log(JSON.stringify(mcpCatalog.map(m=>({...m,supported:m.platforms.includes(result.platform)})),null,2));
   else if (result.kind === "validate") console.log(JSON.stringify(result.config, null, 2));
