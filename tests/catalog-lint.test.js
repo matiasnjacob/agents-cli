@@ -16,6 +16,18 @@ async function copy() {
 }
 const rules=async dir=>(await lintCatalog(dir)).map(f=>f.rule);
 
+test('Acronis specialist requires posture and triage skills', async () => {
+  const manifest = JSON.parse(await readFile(join(catalog, 'manifest.json'), 'utf8'));
+  const role = manifest.agents.find(({id}) => id === 'acronis-security-specialist');
+  assert.ok(role);
+  assert.deepEqual(role.requiredSkills, ['acronis-endpoint-posture', 'security-alert-triage']);
+  const definition = await readFile(join(catalog, role.path), 'utf8');
+  const permission = JSON.parse(definition.match(/^permission: (\{.*\})$/m)[1]);
+  for (const tool of ['bash', 'edit', 'task', 'webfetch', 'external_directory']) {
+    assert.equal(permission[tool], 'deny', tool);
+  }
+});
+
 test('the shipped catalog passes every lint rule',async()=>{
   assert.deepEqual(await lintCatalog(catalog),[]);
   assert.match(formatLint([]),/passed/);

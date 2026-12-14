@@ -90,7 +90,7 @@ function renderAgent(agent: AgentSource, skills: string[], mcpServers: string[])
     `name: ${agent.id}`,
     `description: ${JSON.stringify(agent.description)}`,
     ...(tools ? [`tools: ${tools}`] : []),
-    ...(mcpServers.length ? [`mcpServers: ${JSON.stringify(mcpServers)}`] : []),
+    ...(mcpServers.length && agent.permission["*"] !== "deny" ? [`mcpServers: ${JSON.stringify(mcpServers)}`] : []),
     `permissionMode: ${editDenied ? "plan" : "default"}`,
     "---",
     "",

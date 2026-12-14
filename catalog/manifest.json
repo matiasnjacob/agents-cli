@@ -1,8 +1,19 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "0.3.0",
+  "catalogVersion": "0.4.0",
   "source": "user-global-agents",
   "agents": [
+    {
+      "id": "acronis-security-specialist",
+      "path": "agents/acronis-security-specialist.md",
+      "sourceId": "authored.generic.acronis-security-specialist",
+      "sourceSha256": "f1ddddc3b3c64eff8c6bf920b4a17cb048ff593c00131b759304632cf8ad323b",
+      "requiredSkills": [
+        "acronis-endpoint-posture",
+        "security-alert-triage"
+      ],
+      "recommendedSkills": []
+    },
     {
       "id": "aws-specialist",
       "path": "agents/aws-specialist.md",
@@ -91,6 +102,18 @@
     }
   ],
   "skills": [
+    {
+      "id": "acronis-endpoint-posture",
+      "path": "skills/acronis-endpoint-posture",
+      "sourceId": "authored.generic.acronis-endpoint-posture",
+      "sourceSha256": "3cef9adebce3764a65b4888b465d892528dd103817ccd7cba469a7cf994e9738"
+    },
+    {
+      "id": "security-alert-triage",
+      "path": "skills/security-alert-triage",
+      "sourceId": "authored.generic.security-alert-triage",
+      "sourceSha256": "65df16e063a89687cf49e420efa08fffc8cbe74f845c5bcf8005acb1845accc3"
+    },
     {
       "id": "orchestrator-governance",
       "path": "skills/orchestrator-governance",

@@ -31,6 +31,28 @@ async function smokePackage(tarball) {
     assert.equal(applied.dryRun, false);
     const doctor = JSON.parse(invoke(["doctor"]));
     assert.equal(doctor.ok, true, "doctor must pass after the packaged CLI applies its setup config");
+
+    const securityProject = join(tempRoot, "acronis-security-project");
+    await mkdir(securityProject);
+    const invokeSecurity = (args) => JSON.parse(execFileSync(bin, args, { cwd: securityProject, encoding: "utf8" }));
+    const securityConfig = join(packageRoot, "examples", "acronis-security.json");
+    const setupArgs = ["setup", "--config", securityConfig];
+    assert.equal(invokeSecurity([...setupArgs, "--dry-run"]).dryRun, true);
+    assert.deepEqual(await readdir(securityProject), []);
+    assert.deepEqual(invokeSecurity([...setupArgs, "--yes"]).conflicts, []);
+    const repeated = invokeSecurity([...setupArgs, "--yes"]);
+    assert.deepEqual([...repeated.creates, ...repeated.updates, ...repeated.conflicts], []);
+    assert.equal(invokeSecurity(["check", "--json"]).upToDate, true);
+    const map = invokeSecurity(["map", "--format", "json"]);
+    assert.deepEqual(map.platforms, ["claude", "codex", "opencode", "pi"]);
+    assert.deepEqual(map.issues, []);
+    for (const platform of map.platforms) {
+      const role = `${platform}:agent:acronis-security-specialist`;
+      assert.ok(map.nodes.some(node => node.id === role));
+      for (const skill of ["acronis-endpoint-posture", "security-alert-triage"]) {
+        assert.ok(map.edges.some(edge => edge.from === role && edge.to === `${platform}:skill:${skill}` && edge.kind === "loads"));
+      }
+    }
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

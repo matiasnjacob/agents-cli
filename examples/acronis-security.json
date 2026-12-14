@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "suite": "custom",
+  "platforms": ["codex", "claude", "opencode", "pi"],
+  "agents": ["acronis-security-specialist"],
+  "tracker": "none",
+  "skills": [],
+  "mcps": [],
+  "decisionSupport": {"mode": "off"}
+}

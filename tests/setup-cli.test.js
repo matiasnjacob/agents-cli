@@ -28,6 +28,49 @@ test('setup dry-run is side-effect-free; apply and replay preserve suite and ski
   assert.equal(preview.creates.length,0);assert.equal(preview.updates.length,0);
   assert.equal(preview.config.agents.includes('frontend-developer'),false);
 });
+test('manifest-only installs retain their role selection in legacy dry runs', async (t) => {
+  const {applyInstall} = await import('../dist/install/engine.js');
+  for (const agents of [['global-code-reviewer'], ['demo-code-reviewer'], undefined]) {
+    const root = await mkdtemp(join(tmpdir(), 'legacy-acronis-'));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    const agentDir = join(root, '.claude/agents');
+    const path = join(agentDir, 'manifest.json');
+    const prefixed = agents?.[0] === 'demo-code-reviewer';
+    const skills = prefixed ? ['brainstorming'] : [];
+    const expectedRole = prefixed ? 'demo-code-reviewer' : 'code-reviewer';
+    const original = JSON.stringify({platform: 'claude', agents, skills});
+    await applyInstall({root, catalogVersion: '0.3.0', files: [{path: '.claude/agents/manifest.json', content: original}]});
+    for (const args of [
+      ['update', '--dry-run'],
+      ['skills', 'add', 'functional-review', '--platform', 'claude', '--dry-run'],
+    ]) {
+      const result = JSON.parse((await exec(process.execPath, [cli, ...args], {cwd: root})).stdout);
+      const createdAgents = result.creates.filter(file => /^\.claude\/agents\/.*\.md$/.test(file));
+      assert.ok(createdAgents.includes('.claude/agents/' + expectedRole + '.md'));
+      assert.ok(createdAgents.every(file => !file.includes('acronis-security-specialist')));
+      assert.equal(createdAgents.length, agents ? 1 : 7);
+    }
+    assert.deepEqual(await readdir(agentDir), ['manifest.json']);
+    assert.equal(await readFile(path, 'utf8'), original);
+  }
+});
+
+test('init and update of a 0.9.0 complete setup keep the Acronis specialist opt-in', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'complete-acronis-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const run = async (...args) => JSON.parse((await exec(process.execPath, [cli, ...args], {cwd: root})).stdout);
+  const init = await run('init', '--platform', 'claude', '--tracker', 'none', '--dry-run');
+  assert.equal(init.creates.filter(file => /^\.claude\/agents\/.*\.md$/.test(file)).length, 7);
+  assert.ok(init.creates.every(file => !file.includes('acronis')));
+
+  // This is the selection persisted by 0.9.0 for the complete preset.
+  const agents = ['orchestrator', 'backend-developer', 'frontend-developer', 'aws-specialist', 'code-reviewer', 'qa-automator', 'qa-manual'];
+  await writeFile(join(root, 'agents-cli.config.json'), JSON.stringify({...fixture, suite: 'complete', agents}));
+  const update = await run('update', '--dry-run');
+  assert.deepEqual(update.config.agents, agents);
+  assert.ok(update.creates.every(file => !file.includes('acronis')));
+});
+
 test('setup rejects non-TTY without config, unknown flags and missing option values promptly',async()=>{
   for (const args of [['setup'],['setup','--wat'],['setup','--config','--yes']]) {
     await assert.rejects(exec(process.execPath,[cli,...args],{timeout:3000}),e=>/--config|Unknown|value/.test(e.stderr));

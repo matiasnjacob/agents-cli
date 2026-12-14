@@ -10,7 +10,7 @@ project workflow guidance.
 
 It is designed for people who want the same development roles and conventions
 in every project without copying private home-directory configuration. The
-catalog preserves seven portable roles and renders them for
+catalog provides eight portable roles and renders them for
 Codex, OpenCode, Claude Code, or Pi.
 
 Install the published CLI from npm as `@matiasnjacob/agents-cli`. Check the
@@ -48,10 +48,11 @@ them.
 
 ## The canonical agents
 
-The catalog contains these seven roles:
+The catalog contains these eight roles:
 
 | Agent | Responsibility |
 | --- | --- |
+| `acronis-security-specialist` | Opt-in review of Acronis Cyber Protect Cloud device protection, backups and alerts. See the [setup and export guide](docs/acronis-security.md). |
 | `orchestrator` | Plans delivery, refines scope, coordinates specialists and independent review. |
 | `backend-developer` | Implements backend APIs, business logic, persistence and backend tests. |
 | `frontend-developer` | Implements accessible frontend behavior, client integration and UI tests. |
@@ -62,6 +63,10 @@ The catalog contains these seven roles:
 
 Roles are intentionally separate from model selection. `agents-cli` does not
 pin a model, provider or account for the generated agents.
+
+## Acronis Cyber Protect Cloud
+
+Select `acronis-security-specialist` in setup to ask general Acronis questions or review an export in any supported client. For a live read-only session in Claude Code, set `ACRONIS_PROFILE` to your private dotenv file for that invocation. Use `agents-cli acronis snapshot` to review the same data in Codex, OpenCode or Pi. See the [Acronis access guide](docs/acronis-security.md) for profile fields and examples.
 
 ## Supported platforms
 
@@ -90,16 +95,18 @@ Renders project roles in `.pi/agents/`, native Agent Skills in `.pi/skills/`, an
 
 ## Skills
 
-Skills are selected after the platform is resolved. The eight portable skills in
+Skills are selected after the platform is resolved. The ten portable skills in
 the current catalog are:
 
+- `acronis-endpoint-posture`
 - `code-review-pr`
 - `developer-task-execution`
-- `engram-session` — every agent syncs its Engram memory session before work and saves it before reporting
+- `engram-session` — session memory for roles that require it
 - `functional-review`
 - `git-feature-workflow`
 - `orchestrator-governance`
 - `qa-test-evidence` — QA agents generate test cases with JEV and record Playwright evidence
+- `security-alert-triage`
 - `worktree-task-isolation`
 
 `brainstorming` (from [skills.sh](https://skills.sh), `obra/superpowers`, pinned to a commit) is always installed for every agent and platform; `agents-cli skills update` moves its pin.
@@ -212,6 +219,8 @@ agents-cli uninstall [--dry-run] [--yes] [--json]
 agents-cli revert [timestamp] [--list] [--dry-run] [--yes] [--json]
 agents-cli import [--dry-run] [--json]
 agents-cli map [--format <text|mermaid|dot|json>] [--platform <codex|opencode|claude|pi>]
+agents-cli acronis snapshot
+agents-cli acronis session [--live|--offline] [--print] [-- <question>]
 agents-cli doctor [--json]
 agents-cli lint [--json]
 agents-cli skills list --platform <codex|opencode|claude|pi>

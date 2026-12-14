@@ -5,6 +5,12 @@ All notable changes to `agents-cli` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and releases use semantic versioning.
 
+## 0.10.0 — prepared for release
+
+- Add the opt-in `acronis-security-specialist` role with two native skills for reviewing endpoint protection, backups and alerts from Acronis Cyber Protect Cloud exports on all four platforms.
+- Add tenant-scoped Acronis snapshots and optional live Claude Code sessions. A private dotenv profile or shell variables supply API credentials, and general questions work without tenant access.
+- Preserve the recorded role selection when previewing an update or adding a skill to legacy projects that have only a platform manifest.
+
 ## 0.9.0 — prepared for release
 
 - Includes the 0.8.2 fixes below, which were never published on their own.

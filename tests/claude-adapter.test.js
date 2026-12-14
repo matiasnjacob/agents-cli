@@ -5,10 +5,10 @@ import { renderClaude } from "../dist/adapters/claude/render.js";
 
 const catalogRoot = join(process.cwd(), "catalog");
 
-test("renders seven discoverable Claude Code agents and project instructions", async () => {
+test("renders eight discoverable Claude Code agents and project instructions", async () => {
   const files = await renderClaude({ catalogRoot, selectedSkills: ["orchestrator-governance"] });
   const agents = files.filter((file) => file.path.startsWith(".claude/agents/") && file.path.endsWith(".md"));
-  assert.equal(agents.length, 7);
+  assert.equal(agents.length, 8);
   assert.ok(files.some((file) => file.path === "CLAUDE.md"));
   assert.ok(files.some((file) => file.path === ".claude/agents/manifest.json"));
   assert.ok(agents.every((file) => file.content.startsWith("---\n") && !file.content.includes("/Users/") && !file.content.includes("/home/")));
@@ -29,6 +29,19 @@ test('selected MCP tools are available to Claude roles without broadening permis
   assert.match(prompt,/mcpServers: \["agents-cli-jev","agents-cli-github"\]/);
   assert.doesNotMatch(prompt,/agents-cli-linear/);
   assert.doesNotMatch(prompt,/Skills live in `~\/\.agents\/skills`/);
+});
+
+test('Claude does not attach configured MCP servers to the local export specialist', async () => {
+  const files = await renderClaude({
+    catalogRoot,
+    selectedAgents: ['acronis-security-specialist', 'orchestrator'],
+    agentPrefix: 'demo',
+    selectedMcpServers: ['agents-cli-github'],
+  });
+  const specialist = files.find(file => file.path === '.claude/agents/demo-acronis-security-specialist.md');
+  const orchestrator = files.find(file => file.path === '.claude/agents/demo-orchestrator.md');
+  assert.doesNotMatch(specialist.content, /^mcpServers:/m);
+  assert.match(orchestrator.content, /^mcpServers: \["agents-cli-github"\]$/m);
 });
 
 test("maps read-only roles to plan mode and denies task delegation when requested", async () => {
