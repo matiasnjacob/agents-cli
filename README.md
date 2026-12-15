@@ -182,7 +182,7 @@ npm run build
 
 ## Quick start
 
-Run `agents-cli setup` to select platforms, roles, MCP integrations and optional JEV. Setup records the selection in `agents-cli.config.json` and prepares a local `.env` with empty placeholders when credentials are needed. Existing values are preserved. JEV reads its key directly from `.env`; use `agents-cli env -- <runtime>` to pass the GitHub MCP token to your runtime. Select direnv during setup or use `--direnv` to authorize the standard `.envrc` as part of setup. For automation, use `agents-cli setup --config <file> --yes`, or preview with `--dry-run`. See [interactive setup](docs/setup.md) and [JEV decision support](docs/jev.md).
+Run `agents-cli setup` to select platforms, roles, MCP integrations and optional JEV. Setup records the selection in `agents-cli.config.json` and prepares a local `.env` with empty placeholders when credentials are needed. Existing values are preserved. JEV reads its key directly from `.env`; use `agents-cli env -- <runtime>` to pass the GitHub MCP token to your runtime. Interactive setup offers Homebrew installation and sign-in for GitHub CLI and AWS CLI when selected. Review the final checklist, fill in any missing keys and run `agents-cli doctor` to check CLI sessions and credential presence. Confirm direnv during setup or use `--direnv` to authorize the standard `.envrc` as part of setup. For automation, use `agents-cli setup --config <file> --yes`, or preview with `--dry-run`. See [interactive setup](docs/setup.md) and [JEV decision support](docs/jev.md).
 
 
 Select the platform and tracker explicitly. `none` means no tracker is

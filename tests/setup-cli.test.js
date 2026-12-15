@@ -287,9 +287,9 @@ test('interactive setup ends with success and a short checklist, without doctor 
   await writeFile(join(root,'input.json'),JSON.stringify({...fixture,mcps:['github','linear'],tracker:'linear'}));
   const out=[];
   const ui={isInteractive:()=>true,note(){},confirm:async()=>false,isCancel:()=>false,cancel(){},write:text=>out.push(text)};
-  await setupCommand(root,join(import.meta.dirname,'../catalog'),{config:'input.json',yes:false,dryRun:false},{...ui,confirm:async message=>/direnv/.test(message)?false:true});
+  await setupCommand(root,join(import.meta.dirname,'../catalog'),{config:'input.json',yes:false,dryRun:false},{...ui,runTool:async()=>false,confirm:async message=>/direnv/.test(message)?false:true});
   const text=out.join('\n');
-  assert.match(text,/Setup complete\./);
+  assert.match(text,/Integration setup pending/);
   assert.match(text,/Before you start/);
   assert.match(text,/Fill in GITHUB_TOKEN/);
   assert.match(text,/Linear: sign in/);
@@ -582,4 +582,89 @@ test('decision support implies the jev MCP on native platforms and always its AP
   const text=usage();
   assert.doesNotMatch(text,/agents-cli update --dry-run\n/);
   for (const command of ['check','uninstall','revert','import','lint','skills update','skills add <owner/repo>']) assert.ok(text.includes(`agents-cli ${command}`),command);
+});
+
+test('interactive setup installs selected CLIs, verifies logins and authorizes direnv last',async t=>{
+  const {setupCommand}=await import('../dist/setup/command.js');
+  const root=await mkdtemp(join(tmpdir(),'setup-guided-'));
+  const original=process.env.PATH;
+  const previous=process.env.GITHUB_TOKEN;
+  const key=process.env.TYPESAFE_API_KEY;
+  delete process.env.TYPESAFE_API_KEY;
+  t.after(()=>{
+    process.env.PATH=original;
+    if (key!==undefined) process.env.TYPESAFE_API_KEY=key;
+    if (previous===undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN=previous;
+  });
+  delete process.env.GITHUB_TOKEN;
+  process.env.PATH=root+':'+original;
+  await writeFile(join(root,'direnv'),'#!/bin/sh\nif [ "$1" = allow ]; then echo "$*" > approved; fi\n',{mode:0o700});
+  await writeFile(join(root,'input.json'),JSON.stringify({
+    ...fixture,platform:undefined,platforms:['codex','claude','pi'],suite:'custom',agents:['aws-specialist'],
+    mcps:['github','linear','jev'],decisionSupport:{mode:'assist'},
+  }));
+  const installed=new Set(['brew','direnv']),signedIn=new Set(),events=[],out=[];
+  const ui={isInteractive:()=>true,note(){},cancel(){},isCancel:()=>false,
+    confirm:async(message,initial=true)=>initial,write:line=>out.push(line),
+    runTool:async(cmd,args,interactive)=>{
+      await assert.rejects(readFile(join(root,'approved')),{code:'ENOENT'});
+      events.push([cmd,...args].join(' '));
+      if (cmd==='brew' && args[0]==='install') installed.add(args[1]==='awscli'?'aws':args[1]);
+      if (!installed.has(cmd)) return false;
+      if (args[0]==='--version'||args[0]==='version'||cmd==='brew') return true;
+      if (args[0]==='configure') return args[1]==='sso';
+      if (args[1]==='login') {assert.equal(interactive,true);signedIn.add(cmd);}
+      return signedIn.has(cmd);
+    }};
+  const setup=()=>setupCommand(root,join(import.meta.dirname,'../catalog'),{config:'input.json',yes:false,dryRun:false},ui);
+  const report=await setup();
+  assert.equal(report.environment.direnv,'authorized');
+  assert.equal((await readFile(join(root,'approved'),'utf8')).trim(),'allow .envrc');
+  for (const expected of ['brew install gh','brew install awscli','gh auth login','aws configure sso','aws sso login']) assert.ok(events.some(e=>e.startsWith(expected)),expected);
+  assert.equal(events.filter(e=>e.startsWith('aws sts')).length,3);
+  for (const expected of ['GitHub CLI authenticated','AWS CLI authenticated','Created .env','[ ] Fill in GITHUB_TOKEN','[ ] Fill in TYPESAFE_API_KEY','Linear: sign in','[pi] github','agents-cli doctor']) assert.ok(out.join('\n').includes(expected),expected);
+  await rm(join(root,'approved'));
+  await writeFile(join(root,'.env'),'GITHUB_TOKEN=test-secret\nTYPESAFE_API_KEY=other-secret\n');
+  events.length=out.length=0;
+  await setup();
+  assert.doesNotMatch(events.join('\n'),/install|login|configure/);
+  assert.match(out.join('\n'),/\[x\] GITHUB_TOKEN supplied/);
+  assert.doesNotMatch(out.join('\n'),/test-secret|other-secret|Fill in/);
+});
+
+test('declined installs, failed authentication and Pi-only MCP limits stay visible',async()=>{
+  const {integrationChecks}=await import('../dist/setup/tools.js');
+  const {requiredEnv}=await import('../dist/setup/env.js');
+  const config={...fixture,platforms:['pi'],agents:['aws-specialist'],mcps:['github']};
+  assert.deepEqual(requiredEnv(config),[]);
+  const calls=[];
+  const checks=await integrationChecks(config,async()=>false,async(cmd,args,interactive)=>{
+    calls.push([cmd,interactive]);
+    return cmd==='brew'||cmd==='aws'&&args[0]==='--version';
+  });
+  assert.deepEqual(checks.map(c=>c.status),['warn','warn']);
+  assert.ok(calls.every(([,interactive])=>!interactive));
+  const failed=await integrationChecks(config,async()=>true,async(cmd,args)=>args[0]!=='sts'&&args[1]!=='status');
+  assert.ok(failed.every(c=>c.status==='warn'));
+  assert.deepEqual(await integrationChecks({...config,mcps:[],agents:[]},undefined,async()=>assert.fail()),[]);
+});
+
+test('doctor checks selected CLI sessions without login and stops requesting supplied keys',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'setup-doctor-'));
+  const env={...process.env,PATH:root+':'+process.env.PATH};
+  delete env.GITHUB_TOKEN;
+  await writeFile(join(root,'input.json'),JSON.stringify({...fixture,suite:'custom',agents:['aws-specialist'],mcps:['github']}));
+  for (const bin of ['gh','aws']) await writeFile(join(root,bin),'#!/bin/sh\necho "$*" >> calls\necho private-account\ncase "$*" in --version|"auth status"*|sts*) exit 0;; *) exit 1;; esac\n',{mode:0o700});
+  const run=async(...args)=>JSON.parse((await exec(process.execPath,[cli,...args],{cwd:root,env})).stdout);
+  await run('setup','--config','input.json','--yes');
+  await assert.rejects(readFile(join(root,'calls')),{code:'ENOENT'});
+  const before=await run('doctor','--json');
+  const {formatDoctorReport}=await import('../dist/doctor.js');
+  assert.match(formatDoctorReport(before),/Setup pending · GITHUB_TOKEN/);
+  await writeFile(join(root,'.env'),'GITHUB_TOKEN=private-test-value\n');
+  const after=await run('doctor','--json');
+  for (const name of ['cli:gh','cli:aws','env:GITHUB_TOKEN']) assert.equal(after.checks.find(c=>c.name===name).status,'pass');
+  assert.doesNotMatch(JSON.stringify(after),/private-account|private-test-value|set GITHUB_TOKEN/);
+  assert.doesNotMatch(await readFile(join(root,'calls'),'utf8'),/login|install/);
 });

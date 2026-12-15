@@ -7,11 +7,13 @@ import {confirm,isCancel,cancel,note} from '@clack/prompts';
 import {resolveConfig,type Manifest,type SetupConfig} from './config.js';
 import {prepareSetup,type Progress} from './install.js';
 import {createStyle,colorEnabled,paint} from './ui.js';
-import {applyEnv,planEnv,requiredEnv,commandAvailable,type EnvPlan} from './env.js';
+import {ensureTool,integrationChecks,runTool,type Runner} from './tools.js';
+import {applyEnv,planEnv,configureDirenv,commandAvailable,type EnvPlan} from './env.js';
 import type {InstallFile} from '../install/engine.js';
 import {cancelPromptOnInputEnd,collectAnswers} from './wizard.js';
 
 export interface SetupTerminal {
+  runTool?:Runner;
   isInteractive:()=>boolean;
   note:(message:string,title?:string)=>void;
   confirm:(message:string,initialValue?:boolean)=>Promise<boolean|symbol>;
@@ -65,6 +67,10 @@ export function setupNextSteps(input:{pending:string[];variables:string[];launch
   for (const message of input.pending) {
     const text=message.replace(/^\[[a-z]+\] /,'').replace(/;? ?functional tool call NOT VERIFIED\.?/,'').trim();
     const id=text.split(':')[0];
+    if (text.includes('native connection is not bundled')) {
+      if (!steps.includes(message)) steps.push(message);
+      continue;
+    }
     if (['github','jev','engram'].includes(id) || seen.has(text)) continue;
     seen.add(text);
     steps.push(id==='linear'?'Linear: sign in with OAuth the first time your agent uses it.':text.replace(/\.?$/,'.'));
@@ -77,7 +83,7 @@ export function isHumanSetup(options:{yes:boolean;dryRun:boolean},ui:Pick<SetupT
   return ui.isInteractive() && !options.yes && !options.dryRun;
 }
 
-type SetupOptions={config?:string;yes:boolean;dryRun:boolean;direnv?:boolean};
+type SetupOptions={config?:string;yes:boolean;dryRun:boolean;direnv?:boolean;maintenance?:boolean};
 
 export async function setupCommand(root:string,catalogRoot:string,options:SetupOptions,ui:SetupTerminal=terminal) {
   const interactive=ui.isInteractive();
@@ -130,8 +136,8 @@ async function runSetupCommand(root:string,catalogRoot:string,options:SetupOptio
   if (options.dryRun) return await executeSetup(root,catalogRoot,config,true,undefined,undefined,options.direnv);
   const human=isHumanSetup(options,ui);
   let useDirenv=options.direnv===true;
-  if (human && !useDirenv && requiredEnv(config).length) {
-    const answer=await ui.confirm('Use direnv and authorize the standard .envrc after setup?',false);
+  if (human && !options.maintenance && !useDirenv) {
+    const answer=await ui.confirm('Load this project’s .env with direnv and run direnv allow on the standard .envrc at the end?',true);
     if (ui.isCancel(answer)) {ui.cancel('Setup cancelled; no files written.');throw new Error('Setup cancelled; no files written.');}
     useDirenv=answer===true;
   }
@@ -156,31 +162,56 @@ async function runSetupCommand(root:string,catalogRoot:string,options:SetupOptio
   }
   if (human) write(style.heading('Applying setup...'));
   try {
-    const report=await executeSetup(root,catalogRoot,config,false,undefined,prepared,useDirenv);
+    const report=await executeSetup(root,catalogRoot,config,false,undefined,prepared,!human && useDirenv);
     if (report.conflicts.length) {
       if (human) write(style.fail('Setup stopped because of conflicts.'));
       return report;
     }
     if (human) write(style.ok(`Files installed: ${report.creates.length} created, ${report.updates.length} updated, ${report.removes.length} removed, ${report.unchanged.length} unchanged`));
+    const ask=async (message:string)=>await ui.confirm(message,true)===true;
+    const run=ui.runTool??runTool;
+    if (human && !options.maintenance && (config.mcps.includes('github') || config.agents.includes('aws-specialist'))) {
+      write(style.step('Checking selected CLI sessions'));
+    }
+    const tools=human && !options.maintenance?await integrationChecks(config,ask,run):[];
+    if (human && useDirenv) {
+      const plan=await configureDirenv(root,report.environment,true);
+      if (plan.direnv==='planned') await ensureTool('direnv',ask,run);
+      report.environment=await configureDirenv(root,report.environment,false);
+    }
     if (human) write(style.step('Verifying installation'));
     const diagnostics=await runDoctor({root,catalogRoot});
+    diagnostics.checks.push(...tools);
     if (human) {
+      write(style.heading('Project setup · '+config.platforms.join(' + ')));
+      for (const check of tools) write(check.status==='pass'?style.ok(check.message):style.warn(check.message));
       const failures=diagnostics.checks.filter(check=>check.status==='fail');
       const vars=report.environment.variables.filter(v=>diagnostics.checks.some(check=>check.name===`env:${v.name}`&&check.status==='warn')).map(v=>v.name);
-      if (report.environment.variables.length) write(style.ok(`.env ready (${report.environment.add.length} empty placeholder(s) added).`));
-      if (report.environment.direnv==='authorized') write(style.ok('direnv authorized .envrc.'));
+      if (report.environment.variables.length) {
+        const action={create:'Created',append:'Updated',ok:'Kept'}[report.environment.envFile];
+        write(style.ok(`${action} .env · ${report.environment.add.length} placeholder(s) added`));
+        for (const v of report.environment.variables) {
+          write(vars.includes(v.name)?style.warn(`[ ] Fill in ${v.name} in .env — ${v.description}`):style.ok(`[x] ${v.name} supplied — ${v.description}`));
+        }
+      }
+      if (report.environment.direnv==='authorized') {
+        write(style.ok('direnv authorized .envrc.'));
+        if (!process.env.DIRENV_SHELL && !process.env.DIRENV_DIR) write(style.step('Automatic loading requires the direnv shell hook · https://direnv.net/docs/hook.html · Otherwise use agents-cli env -- <runtime>'));
+      }
       if (report.environment.direnv==='unavailable') write(style.warn('direnv is unavailable. Setup can use .env without it.'));
       if (report.environment.direnv==='custom') write(style.warn('Existing .envrc left for you to review and authorize.'));
       if (report.environment.direnv==='failed') write(style.warn('direnv could not authorize .envrc. Setup can use .env without it.'));
+      const engramMissing=config.mcps.includes('engram') && !await commandAvailable('engram');
+      const next=setupNextSteps({pending:report.pending,variables:[],launchWithEnv:report.environment.variables.some(v=>v.name==='GITHUB_TOKEN') && report.environment.direnv!=='authorized',engramMissing});
       if (failures.length) {
         write(style.fail('Setup installed, but verification found problems:'));
         for (const check of failures) write(style.fail(`${check.name}: ${check.message}`));
+      } else if (vars.length || next.length>1 || tools.some(t=>t.status==='warn') || (useDirenv && report.environment.direnv!=='authorized')) {
+        write(style.warn('Project installed. Integration setup pending.'));
       } else write(style.ok('Setup complete.'));
-      const engramMissing=config.mcps.includes('engram') && !await commandAvailable('engram');
-      const next=setupNextSteps({pending:report.pending,variables:vars,launchWithEnv:config.mcps.includes('github')&&report.environment.direnv!=='authorized',engramMissing});
       write(style.badge('NEXT','Before you start'));
       for (const line of next) write(`    ${style.dim('-')} ${line}`);
-      write(`\n    ${style.dim('Details and diagnostics any time:')} ${style.command('agents-cli doctor')}\n`);
+      write(`\n    ${style.dim('Check readiness after any changes with')} ${style.command('agents-cli doctor')}\n`);
     }
     return {...report,diagnostics};
   } catch(error) {

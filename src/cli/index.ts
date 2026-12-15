@@ -74,7 +74,7 @@ try {
   else if (result.kind === "skills-add") await addSkill(result.platform,result.skill,result.dryRun,catalogRoot);
   else if (result.kind === "init") await initAsSetup(result.config, catalogRoot);
   else if (result.kind === "doctor") {
-    const report = await runDoctor({ root: process.cwd(), catalogRoot });
+    const report = await runDoctor({ root: process.cwd(), catalogRoot, checkSessions:true });
     console.log(result.json || !process.stdout.isTTY ? JSON.stringify(report, null, 2) : formatDoctorReport(report, createStyle()));
     if (!report.ok) process.exitCode = 1;
   } else if (result.kind === "uninstall" || result.kind === "revert") {
@@ -122,7 +122,7 @@ try {
       const drift = await checkSetup(root, catalogRoot);
       if (drift.upToDate) console.log(result.yes || !process.stdout.isTTY ? JSON.stringify(drift, null, 2) : formatDrift(drift, createStyle()));
       else {
-        const options = { config: "agents-cli.config.json", yes: result.yes, dryRun: false };
+        const options = { config: "agents-cli.config.json", yes: result.yes, dryRun: false, maintenance:true };
         const report = await setupCommand(root, catalogRoot, options);
         if (!isHumanSetup(options)) console.log(JSON.stringify(report, null, 2));
       }
@@ -225,7 +225,7 @@ async function readConfigFile(): Promise<{ file: string; original: string; confi
 /** Writes an edited config, applies it through the normal setup plan, and restores the original on cancel or conflicts. */
 async function applyConfigEdit(file: string, original: string, config: unknown, yes: boolean, catalogRoot: string) {
   await writeFile(file, JSON.stringify(config, null, 2) + "\n", "utf8");
-  const options = { config: "agents-cli.config.json", yes, dryRun: false };
+  const options = { config: "agents-cli.config.json", yes, dryRun: false, maintenance:true };
   try {
     const report = await setupCommand(process.cwd(), catalogRoot, options);
     if ((report as { conflicts?: string[] }).conflicts?.length) await writeFile(file, original, "utf8");

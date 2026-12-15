@@ -7,6 +7,7 @@ import {parse} from 'dotenv';
 import type {SetupConfig} from './config.js';
 const exec=promisify(execFile);
 
+type EnvConfig=Pick<SetupConfig,'mcps'|'decisionSupport'> & Partial<Pick<SetupConfig,'platforms'>>;
 export interface EnvVariable {name:string;description:string}
 export interface EnvPlan {
   variables:EnvVariable[];
@@ -19,9 +20,9 @@ export interface EnvPlan {
 }
 
 /** Variables a configuration needs in the runtime environment. Values are never generated. */
-export function requiredEnv(config:Pick<SetupConfig,'mcps'|'decisionSupport'>):EnvVariable[] {
+export function requiredEnv(config:EnvConfig):EnvVariable[] {
   const variables:EnvVariable[]=[];
-  if (config.mcps.includes('github')) variables.push({name:'GITHUB_TOKEN',description:'GitHub MCP: personal access token'});
+  if (config.mcps.includes('github') && (!config.platforms || config.platforms.some(p=>p!=='pi'))) variables.push({name:'GITHUB_TOKEN',description:'GitHub MCP: personal access token'});
   // JEV needs its key whenever decision support is on: through the MCP server, or the CLI on Pi and in scripts.
   if (config.decisionSupport.mode!=='off') variables.push({name:config.decisionSupport.apiKeyEnv,description:'JEV decision support: TypeSafe API key'});
   return variables;
@@ -40,7 +41,7 @@ const standardEnvrc='dotenv_if_exists .env\n';
 const ignoresEnv=(content:string)=>content.split(/\r?\n/).some(line=>['.env','/.env','.env*','/.env*'].includes(line.trim()));
 
 interface Prepared {plan:EnvPlan;env?:string;gitignore?:string}
-async function prepare(root:string,config:Pick<SetupConfig,'mcps'|'decisionSupport'>):Promise<Prepared> {
+async function prepare(root:string,config:EnvConfig):Promise<Prepared> {
   const variables=requiredEnv(config);
   if (!variables.length) return {plan:{variables,add:[],envFile:'ok',envrc:'ok',gitignore:'ok'}};
   const env=await optional(root,'.env'),gitignore=await optional(root,'.gitignore');
@@ -55,7 +56,7 @@ async function prepare(root:string,config:Pick<SetupConfig,'mcps'|'decisionSuppo
   };
 }
 
-export async function planEnv(root:string,config:Pick<SetupConfig,'mcps'|'decisionSupport'>,useDirenv=false):Promise<EnvPlan> {
+export async function planEnv(root:string,config:EnvConfig,useDirenv=false):Promise<EnvPlan> {
   const {plan}=await prepare(root,config);
   return useDirenv?await configureDirenv(root,plan,true):plan;
 }
@@ -64,7 +65,7 @@ export async function planEnv(root:string,config:Pick<SetupConfig,'mcps'|'decisi
  * Writes environment files outside the managed-file lock: secrets must not be
  * hashed into the lockfile or copied into backups. Existing keys and values are preserved.
  */
-export async function applyEnv(root:string,config:Pick<SetupConfig,'mcps'|'decisionSupport'>,useDirenv=false):Promise<EnvPlan> {
+export async function applyEnv(root:string,config:EnvConfig,useDirenv=false):Promise<EnvPlan> {
   const prepared=await prepare(root,config);
   if (prepared.env!==undefined) {
     const existed=prepared.plan.envFile==='append';
@@ -75,11 +76,10 @@ export async function applyEnv(root:string,config:Pick<SetupConfig,'mcps'|'decis
   return useDirenv?await configureDirenv(root,prepared.plan,false):prepared.plan;
 }
 
-async function configureDirenv(root:string,plan:EnvPlan,dryRun:boolean):Promise<EnvPlan> {
+export async function configureDirenv(root:string,plan:EnvPlan,dryRun:boolean):Promise<EnvPlan> {
   let current:string|undefined;
   try {current=await optional(root,'.envrc');} catch {return {...plan,direnv:'custom'};}
   if (current!==undefined && current.trim()!==standardEnvrc.trim()) return {...plan,direnv:'custom'};
-  if (!plan.variables.length && current===undefined) return plan;
   if (dryRun) return {...plan,envrc:current===undefined?'create':'ok',direnv:'planned'};
   try {await exec('direnv',['version'],{cwd:root,timeout:5000});} catch {return {...plan,direnv:'unavailable'};}
   let created=false;
@@ -113,7 +113,7 @@ export async function commandAvailable(command:string):Promise<boolean> {
 }
 
 /** Reports whether each required variable is available, without reading or printing values. */
-export async function envStatus(root:string,config:Pick<SetupConfig,'mcps'|'decisionSupport'>,env:NodeJS.ProcessEnv=process.env) {
+export async function envStatus(root:string,config:EnvConfig,env:NodeJS.ProcessEnv=process.env) {
   const keys=definedKeys(await optional(root,'.env'));
   return requiredEnv(config).map(v=>({...v,inEnvironment:Boolean(env[v.name]),inFile:env[v.name]===undefined&&keys.get(v.name)===true,declared:keys.has(v.name)}));
 }
