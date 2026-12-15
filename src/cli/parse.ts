@@ -10,7 +10,8 @@ type ParseResult =
 
 export type CommandResult =
   | { kind: "version" }
-  | { kind: "setup"; config?: string; yes: boolean; dryRun: boolean }
+  | { kind: "setup"; config?: string; yes: boolean; dryRun: boolean; direnv?: boolean }
+  | { kind: "env"; command: string; args: string[] }
   | { kind: "suites-list" }
   | { kind: "mcp-list"; platform: Platform }
   | { kind: "decision"; command: string; input?: string; config?: string; dataset?: string; output?: string }
@@ -42,7 +43,8 @@ export function usage(): string {
     "Usage:",
     "  agents-cli --help",
     "  agents-cli --version",
-    "  agents-cli setup [--config <file>] [--yes] [--dry-run]",
+    "  agents-cli setup [--config <file>] [--yes] [--dry-run] [--direnv]",
+    "  agents-cli env -- <command> [args...]",
     "  agents-cli init --platform <codex|opencode|claude|pi> --tracker <linear|trello|none> [--skills <id,id>] [--yes] [--dry-run]",
     "  agents-cli check [--json]",
     "  agents-cli lint [--json]",
@@ -104,21 +106,25 @@ export function parseCommandArgs(args: string[]): CommandResult {
   const options = optionEnd === -1 ? args : args.slice(0, optionEnd);
   if (args.length === 0 || options.includes("--help") || options.includes("-h")) return { kind: "help" };
   const command = args[0];
+  if (command === "env") {
+    if (args[1] !== "--" || !args[2]) return { kind: "error", message: "Use agents-cli env -- <command> [args...]." };
+    return { kind: "env", command: args[2], args: args.slice(3) };
+  }
   if (command === "acronis") return parseAcronisArgs(args.slice(1));
   if (command === 'setup' || command === 'mcp' || command === 'suites' || command === 'decision') {
-    const flags=command==='setup'?['--config','--yes','--dry-run']:command==='mcp'?['--platform']:command==='decision'?['--input','--config','--dataset','--output']:[];
+    const flags=command==='setup'?['--config','--yes','--dry-run','--direnv']:command==='mcp'?['--platform']:command==='decision'?['--input','--config','--dataset','--output']:[];
     const start=command==='setup'?1:2;
     const seen=new Set<string>();
     for (let i=start;i<args.length;i++) {
       const flag=args[i];
       if (!flags.includes(flag) || seen.has(flag)) return {kind:'error',message:`Unknown or duplicate option '${flag}'.`};
       seen.add(flag);
-      if (!['--yes','--dry-run'].includes(flag)) {
+      if (!['--yes','--dry-run','--direnv'].includes(flag)) {
         if (!args[i+1] || args[i+1].startsWith('--')) return {kind:'error',message:`${flag} requires a value.`};
         i++;
       }
     }
-    if (command==='setup') return {kind:'setup',config:option(args,'--config'),yes:args.includes('--yes'),dryRun:args.includes('--dry-run')};
+    if (command==='setup') return {kind:'setup',config:option(args,'--config'),yes:args.includes('--yes'),dryRun:args.includes('--dry-run'),...(args.includes('--direnv')?{direnv:true}:{})};
     if (command==='suites' && args[1]==='list') return {kind:'suites-list'};
     if (command==='mcp' && args[1]==='list') {
       const platform=validPlatform(option(args,'--platform')); return typeof platform==='string'?{kind:'mcp-list',platform}:platform;

@@ -113,4 +113,4 @@ References: [API](https://docs.typesafe.ai/api),
 
 ## Decision support implies its MCP server and API key
 
-When `decisionSupport.mode` is `shadow` or `assist`, setup adds the `jev` MCP server on every native platform (Codex, OpenCode, Claude Code) even if a configuration file did not list it, because the QA skills require the tools. Pi uses the `agents-cli decision` CLI instead. On every platform the API key variable (`TYPESAFE_API_KEY` by default) is added to `.env` as an empty placeholder.
+When `decisionSupport.mode` is `shadow` or `assist`, setup adds the `jev` MCP server on Codex, OpenCode and Claude Code. Pi uses the `agents-cli decision` CLI. Setup prepares an empty placeholder for the API key (`TYPESAFE_API_KEY` by default). Both entry points read the key from the shell first and then from the project's `.env` at startup.

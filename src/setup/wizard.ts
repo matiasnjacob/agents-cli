@@ -64,7 +64,7 @@ export async function collectAnswers(manifest:Manifest,previous?:SetupConfig,pro
   prompts.log.info(`Agents: ${agents.length} selected`);
   const tracker=accepted(await prompts.select({message:'Choose a project tracker',options:labels(supportedTrackers),initialValue:previous?.tracker ?? 'none'}),prompts);
   const defaultMcps=previous?.mcps.filter(id=>id!=='jev') ?? (tracker==='none'?['engram']:[tracker,'engram']);
-  const mcps=accepted(await prompts.multiselect({message:'Select MCP integrations (authentication is configured separately)',options:labels(['github','linear','trello','engram']),initialValues:defaultMcps,required:false,maxItems:6}),prompts);
+  const mcps=accepted(await prompts.multiselect({message:'Select MCP integrations (setup offers GitHub CLI sign-in)',options:labels(['github','linear','trello','engram']),initialValues:defaultMcps,required:false,maxItems:6}),prompts);
   prompts.log.info(`MCPs: ${mcps.length} selected`);
   const required=new Set(agents.flatMap(id=>manifest.agents.find(agent=>agent.id===id)?.requiredSkills ?? []));
   const previousSkills=previous?.skills.filter((skill):skill is string=>typeof skill==='string') ?? [];

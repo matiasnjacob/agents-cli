@@ -29,6 +29,39 @@ test('decision CLI supports stdin and reports disabled mode as JSON',async()=>{
   let stdout='';child.stdout.on('data',c=>stdout+=c);child.stdin.end(JSON.stringify({task:'API',candidates:[{id:'backend',description:'API'}]}));
   const [code]=await once(child,'close');assert.equal(code,0);assert.equal(JSON.parse(stdout).status,'disabled');
 });
+
+test('decision MCP loads its configured key from the project .env',async t=>{
+  const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {createServer}=await import('node:http');
+  const root=await mkdtemp(join(tmpdir(),'decision-dotenv-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const received=[];
+  const server=createServer((req,res)=>{
+    received.push(req.headers.authorization);
+    req.resume();
+    res.end(JSON.stringify({model:'jev-1.13.0',answers:{decision:{type:'choice',choice:'backend',confidence:0.99,probabilities:{backend:0.99,'insufficient-context':0.01}}},usage:{input_tokens:10,output_tokens:0}}));
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  await writeFile(join(root,'agents-cli.config.json'),JSON.stringify({decisionSupport:{mode:'shadow',apiKeyEnv:'JEV_TEST_KEY',endpoint:`http://127.0.0.1:${server.address().port}/v1/systemone`}}));
+  await writeFile(join(root,'.env'),'JEV_TEST_KEY="file-credential"\n');
+  const env={...process.env};
+  delete env.JEV_TEST_KEY;
+  const child=spawn(process.execPath,[cli,'decision','mcp'],{cwd:root,env,stdio:['pipe','pipe','pipe']});
+  let stdout='',stderr='';child.stdout.on('data',c=>stdout+=c);child.stderr.on('data',c=>stderr+=c);
+  const requests=[
+    {jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18'}},
+    {jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'route_task',arguments:{task:'API',candidates:[{id:'backend',description:'API'}]}}},
+  ];
+  child.stdin.end(requests.map(request=>JSON.stringify(request)).join('\n')+'\n');
+  const [code]=await once(child,'close');
+  assert.equal(code,0,stderr);
+  assert.deepEqual(received,['Bearer file-credential']);
+  const answer=stdout.trim().split('\n').map(JSON.parse).find(message=>message.id===2);
+  assert.equal(JSON.parse(answer.result.content[0].text).status,'observed');
+  assert.doesNotMatch(stdout,/file-credential/);
+});
 test('evaluator distinguishes calibration/evaluation and unavailable from mistakes',async()=>{
   const {evaluateDataset}=await import('../dist/decision/evaluate.js');
   const input={task:'API request',candidates:[{id:'backend',description:'Build the API'}]};

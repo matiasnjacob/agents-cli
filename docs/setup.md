@@ -9,8 +9,7 @@ agents-cli --version
 agents-cli setup
 ```
 
-Node.js >=20 is required. The wizard does not install an agent runtime, global
-packages or authentication credentials. If the CLI reports `setup` or
+Node.js >=20 is required. Install your AI runtime separately. Setup installs the selected agents, skills and MCP configuration into the project. If the CLI reports `setup` or
 `--version` as unknown, run `command -v agents-cli` and
 `npm list --global @matiasnjacob/agents-cli` to check which executable is active.
 
@@ -122,19 +121,39 @@ References: [Claude project MCP](https://code.claude.com/docs/en/mcp),
 [GitHub MCP](https://github.com/github/github-mcp-server),
 [Linear MCP](https://linear.app/docs/mcp).
 
+## Guided sign-in and final checks
+
+After you apply the interactive plan, setup checks only the selected integrations. If Homebrew is available it asks before installing missing tools with `brew install gh`, `brew install awscli` or `brew install direnv`. Without Homebrew, install missing tools yourself and rerun setup. Existing valid sessions skip sign-in.
+
+| Selection | What setup does | Remaining action |
+| --- | --- | --- |
+| GitHub MCP | Checks the active github.com account and offers [GitHub CLI browser login](https://cli.github.com/manual/gh_auth_login) | Supply `GITHUB_TOKEN` separately for the remote MCP on supported clients. Setup never copies the CLI token. |
+| `aws-specialist` | Checks `aws sts get-caller-identity`, offers [AWS SSO configuration and login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) and checks again | Choose a profile before setup with `AWS_PROFILE=my-profile agents-cli setup` or use the active/default profile. Use the same profile for doctor and the runtime. SSO configuration can update `~/.aws/config`. |
+| Linear MCP | Configures OAuth on supported platforms | Complete sign-in in your AI client. No Linear API key is needed. |
+| JEV | Prepares the configured key in `.env` | Fill in `TYPESAFE_API_KEY` or your configured variable. |
+
+The final checklist marks supplied variables with `[x]` and missing ones with `[ ]`. Edit the indicated entries privately and run `agents-cli doctor`. It checks variable presence and runs the selected GitHub CLI and AWS session checks, which may contact those services. It cannot validate MCP permissions, Linear OAuth or TypeSafe key validity. A warning leaves the project installed. Rerun setup to retry a skipped login.
+
+Automation with `--yes`, previews, updates and skill edits never launch installers or sign-in prompts.
+
 ## Environment file and direnv
 
-When the selected MCP integrations need credentials (`github` needs `GITHUB_TOKEN`; `jev` needs the configured API key variable), setup creates:
+When the selected integrations need credentials, setup prepares `.env` with empty placeholders and a `.gitignore` entry. Existing keys and values are preserved. Setup creates new `.env` files with mode `0600`, outside the managed-file lock and backups. Linear uses OAuth and Engram needs no variable.
 
-- `.env` with each required variable and an empty value, mode `0600`. Existing keys and values are never changed; only missing keys are appended.
-- `.envrc` with `dotenv_if_exists .env`, so direnv loads the file. An existing `.envrc` only gets that line appended.
-- a `.env` entry in `.gitignore` when it is not already ignored.
+- JEV reads its configured API key from the shell or from `.env` when its CLI or MCP server starts in the project.
+- For GitHub MCP, start the agent runtime with `agents-cli env -- codex` (substitute your runtime) or export `GITHUB_TOKEN` yourself. The launcher loads the GitHub key for projects with GitHub selected and passes it only to the command it starts.
+- Exported shell variables take precedence. Keep project options in `agents-cli.config.json` and credentials in your local secret store or `.env`.
 
-These files are written outside the managed-file lockfile and backups, so secrets are never hashed or copied. Linear uses OAuth and Engram needs no variables, so neither adds an entry.
+Interactive setup offers direnv with Yes preselected. Confirm it only in a trusted project because the loader imports the entire `.env` into your shell. You can also request it explicitly with either command.
 
-direnv is not installed silently. In an interactive terminal with Homebrew, setup asks before running `brew install direnv`; otherwise it prints the command. Hook direnv into your shell once (`eval "$(direnv hook zsh)"`) and run `direnv allow` in the project.
+```sh
+agents-cli setup --direnv
+agents-cli setup --config agents-cli.config.json --yes --direnv
+```
 
-`agents-cli doctor` prints a readable report in a terminal and checks each variable (set in the environment or filled in `.env`) and direnv without printing values. Use `agents-cli doctor --json`, or pipe the output, for JSON.
+With direnv installed, setup creates the standard `.envrc` containing `dotenv_if_exists .env` when needed and runs `direnv allow .envrc`. It can also authorize the identical file generated by a previous setup. Review and authorize custom files yourself. `--dry-run` previews the action. With the [shell hook](https://direnv.net/docs/hook.html) enabled, direnv loads the environment when you return to the prompt.
+
+`agents-cli doctor` reports credential availability without printing values. If credentials are empty, fill them in when you want to use the corresponding integration.
 
 ## Per-project permission overrides
 
@@ -155,6 +174,6 @@ Narrowing is always allowed. An override that would let an agent do more than it
 
 ## `init` is a non-interactive entry to the same engine
 
-`agents-cli init --platform <p> --tracker <t> [--skills a,b] [--yes] [--dry-run]` keeps its flags and its JSON summary, but now runs the setup engine with the `complete` suite. It therefore also installs the required and external skills (including `brainstorming`), writes `.env`/`.envrc` when MCP credentials are needed, and records `agents-cli.config.json`, so `check`, `update` and `uninstall` work afterwards.
+`agents-cli init --platform <p> --tracker <t> [--skills a,b] [--yes] [--dry-run]` runs the setup engine with the `complete` suite. It installs the required and external skills (including `brainstorming`), prepares `.env` when credentials are needed, and records `agents-cli.config.json` for `check`, `update` and `uninstall`.
 
 If the project already has an `agents-cli.config.json`, `init` extends it instead of replacing it: the platform is added, the requested skills are merged, and the suite, agents, prefix and permission overrides are kept. A different `--tracker` than the configured one is an error. Use `setup` for the interactive wizard.

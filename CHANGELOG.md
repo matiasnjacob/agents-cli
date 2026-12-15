@@ -5,6 +5,13 @@ All notable changes to `agents-cli` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and releases use semantic versioning.
 
+## Unreleased
+
+- Guide GitHub CLI and AWS SSO sign-in, offer missing tools through Homebrew, and show a per-key checklist with session checks in `doctor`.
+
+- Make direnv opt-in during setup. `setup --direnv` authorizes the standard project loader after applying changes.
+- Load the configured JEV key directly from `.env` and add `agents-cli env -- <runtime>` for the GitHub MCP token.
+
 ## 0.10.0 — prepared for release
 
 - Add the opt-in `acronis-security-specialist` role with two native skills for reviewing endpoint protection, backups and alerts from Acronis Cyber Protect Cloud exports on all four platforms.
