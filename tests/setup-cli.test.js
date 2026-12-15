@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readdir,readFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,writeFile,readdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -186,7 +186,7 @@ test('interactive plan shows the selection and file counts, not every file',asyn
   assert.doesNotMatch(text,/CREATE \.claude/);
 });
 
-test('setup writes .env placeholders, .envrc and .gitignore without exposing or overwriting secrets',async()=>{
+test('default setup writes .env placeholders without creating .envrc or overwriting secrets',async()=>{
   const {resolveConfig}=await import('../dist/setup/config.js');
   const {executeSetup}=await import('../dist/setup/command.js');
   const {runDoctor,formatDoctorReport}=await import('../dist/doctor.js');
@@ -203,7 +203,7 @@ test('setup writes .env placeholders, .envrc and .gitignore without exposing or 
   const env=await readFile(join(root,'.env'),'utf8');
   assert.match(env,/^EXISTING=keep\nGITHUB_TOKEN=secret-value\n/);
   assert.match(env,/\nTYPESAFE_API_KEY=\n/);
-  assert.equal(await readFile(join(root,'.envrc'),'utf8'),'dotenv_if_exists .env\n');
+  await assert.rejects(readFile(join(root,'.envrc')), {code:'ENOENT'});
   assert.equal(await readFile(join(root,'.gitignore'),'utf8'),'node_modules\n.env\n');
   assert.doesNotMatch(await readFile(join(root,'.agents-cli.lock.json'),'utf8'),/\.env/);
   const again=await executeSetup(root,catalogRoot,config,false);
@@ -211,8 +211,49 @@ test('setup writes .env placeholders, .envrc and .gitignore without exposing or 
   const report=await runDoctor({root,catalogRoot,env:{}});
   assert.equal(report.checks.find(c=>c.name==='env:TYPESAFE_API_KEY').status,'warn');
   assert.equal(report.checks.find(c=>c.name==='env:GITHUB_TOKEN').status,'pass');
+  assert.equal(report.checks.some(c=>c.name==='direnv'),false);
   assert.doesNotMatch(JSON.stringify(report),/secret-value/);
   assert.match(formatDoctorReport(report),/Use `agents-cli doctor --json`/);
+});
+
+test('opt-in setup authorizes only the standard .envrc after apply',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'setup-direnv-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const bin=join(root,'bin');
+  await mkdir(bin);
+  const log=join(root,'direnv.log');
+  await writeFile(join(bin,'direnv'), '#!/bin/sh\nif [ "$1" = version ]; then exit 0; fi\nprintf "%s\\n" "$*" >> "$DIRENV_TEST_LOG"\ntest "$DIRENV_TEST_FAILURE" != 1\n',{mode:0o700});
+  await writeFile(join(root,'input.json'),JSON.stringify({...fixture,mcps:['github']}));
+  const env={...process.env,PATH:`${bin}:${process.env.PATH}`,DIRENV_TEST_LOG:log};
+  const run=async(dryRun,overrides={})=>JSON.parse((await exec(process.execPath,
+    [cli,'setup','--config','input.json','--direnv',dryRun?'--dry-run':'--yes'],
+    {cwd:root,env:{...env,...overrides}})).stdout);
+  assert.equal((await run(true)).environment.direnv,'planned');
+  await assert.rejects(readFile(log),{code:'ENOENT'});
+  await assert.rejects(readFile(join(root,'.envrc')),{code:'ENOENT'});
+  assert.equal((await run(false,{DIRENV_TEST_FAILURE:'1'})).environment.direnv,'failed');
+  await assert.rejects(readFile(join(root,'.envrc')),{code:'ENOENT'});
+  assert.equal((await run(false)).environment.direnv,'authorized');
+  assert.equal(await readFile(join(root,'.envrc'),'utf8'),'dotenv_if_exists .env\n');
+  await writeFile(join(root,'.envrc'),'export OTHER=keep\n');
+  assert.equal((await run(false)).environment.direnv,'custom');
+  assert.equal(await readFile(join(root,'.envrc'),'utf8'),'export OTHER=keep\n');
+  assert.equal(await readFile(log,'utf8'),'allow .envrc\nallow .envrc\n');
+});
+
+test('runtime launcher loads only the selected GitHub credential and preserves shell values',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'setup-launch-env-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await writeFile(join(root,'agents-cli.config.json'),JSON.stringify({...fixture,mcps:['github']}));
+  await writeFile(join(root,'.env'),'GITHUB_TOKEN = "file-value"\nUNRELATED=private\nNODE_OPTIONS=--invalid-flag\n');
+  const env={...process.env};
+  delete env.GITHUB_TOKEN;
+  delete env.UNRELATED;
+  const run=async overrides=>(await exec(process.execPath,
+    [cli,'env','--',process.execPath,'-e','console.log(process.env.GITHUB_TOKEN, process.env.UNRELATED)'],
+    {cwd:root,env:{...env,...overrides}})).stdout.trim();
+  assert.equal(await run({}),'file-value undefined');
+  assert.equal(await run({GITHUB_TOKEN:'shell-value'}),'shell-value undefined');
 });
 
 test('check reports drift with exit 1 and update restores it',async()=>{
@@ -253,7 +294,7 @@ test('interactive setup ends with success and a short checklist, without doctor 
   assert.match(text,/Fill in GITHUB_TOKEN/);
   assert.match(text,/Linear: sign in/);
   assert.doesNotMatch(text,/NOT VERIFIED|identity|AGENTS_CLI_MCP_PROFILE/);
-  assert.deepEqual(setupNextSteps({pending:['[codex] linear: complete OAuth; functional tool call NOT VERIFIED.','[claude] linear: complete OAuth; functional tool call NOT VERIFIED.'],variables:[],direnv:true,engramMissing:true}),['Install engram and make sure it is on your PATH.','Linear: sign in with OAuth the first time your agent uses it.','Start your agent runtime in this project.']);
+  assert.deepEqual(setupNextSteps({pending:['[codex] linear: complete OAuth; functional tool call NOT VERIFIED.','[claude] linear: complete OAuth; functional tool call NOT VERIFIED.'],variables:[],engramMissing:true}),['Install engram and make sure it is on your PATH.','Linear: sign in with OAuth the first time your agent uses it.','Start your agent runtime in this project.']);
 });
 
 test('external skill freshness compares pinned revisions with upstream and never counts as drift',async()=>{

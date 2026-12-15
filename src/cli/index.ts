@@ -27,6 +27,8 @@ import {confirm,isCancel} from '@clack/prompts';
 import {buildMap,formatMap,renderMermaid,renderDot} from '../setup/map.js';
 import {decisionCommand} from '../decision/cli.js';
 import {acronisCommand} from '../acronis/cli.js';
+import {spawn} from 'node:child_process';
+import {integrationEnv} from '../setup/env.js';
 
 const result = parseCommandArgs(process.argv.slice(2));
 
@@ -53,6 +55,16 @@ try {
   }
   else if (result.kind === 'decision') await decisionCommand(result);
   else if (result.kind === 'acronis') await acronisCommand(result);
+  else if (result.kind === 'env') {
+    const root=process.cwd();
+    const config=await readSetupConfig(root,catalogRoot);
+    const env=await integrationEnv(root,config?.mcps.includes('github')?['GITHUB_TOKEN']:[]);
+    await new Promise<void>((resolve,reject)=>{
+      const child=spawn(result.command,result.args,{stdio:'inherit',env});
+      child.once('error',reject);
+      child.once('exit',(code,signal)=>{process.exitCode=code??(signal==='SIGINT'?130:signal==='SIGTERM'?143:1);resolve();});
+    });
+  }
   else if (result.kind === 'suites-list') console.log(JSON.stringify(suites,null,2));
   else if (result.kind === 'mcp-list') console.log(JSON.stringify(mcpCatalog.map(m=>({...m,supported:m.platforms.includes(result.platform)})),null,2));
   else if (result.kind === "validate") console.log(JSON.stringify(result.config, null, 2));
